@@ -10,8 +10,12 @@ def load(path=DEFAULT_DATA):
     with open(path, encoding="utf-8") as f:
         return json.load(f)
 
+def _squash(text):
+    """Trim and collapse inner spaces: '  navi   mumbai ' -> 'navi mumbai'."""
+    return " ".join((text or "").split())
+
 def normalize_city(city):
-    c = (city or "").strip()
+    c = _squash(city)
     return CITY_ALIASES.get(c.lower(), c.title())
 
 def min_years(experience):
@@ -38,13 +42,13 @@ def clean_url(url):
     return urlunsplit((parts.scheme.lower(), parts.netloc.lower(), parts.path.rstrip("/"), urlencode(query), ""))
 
 def _dedupe_key(job):
-    if job.get("url"):
-        return clean_url(job["url"])
-    return (job["company"].strip().lower(), job["title"].strip().lower(), normalize_city(job["city"]))
+    """Same company + title + city (ignoring case, spacing and city aliases) AND the same URL
+    once tracking params are dropped. Without a URL this is just company + title + city."""
+    return (_squash(job.get("company")).lower(), _squash(job.get("title")).lower(),
+            normalize_city(job.get("city")), clean_url(job.get("url")))
 
 def dedupe(jobs):
-    """Remove the same post listed twice: same URL once tracking params are dropped.
-    Posts without a URL fall back to company + title + city, ignoring case."""
+    """Remove the same post listed twice (same company + title + city + URL, see _dedupe_key)."""
     seen, out = set(), []
     for j in jobs:
         k = _dedupe_key(j)
@@ -53,20 +57,20 @@ def dedupe(jobs):
             out.append(j)
     return out
 
+def _with_clean_city(job):
+    return dict(job, city=normalize_city(job.get("city")))
+
 def fresher_feed(jobs):
-    return [dict(j, city=normalize_city(j["city"])) for j in dedupe([j for j in jobs if is_fresher(j)])]
+    return [_with_clean_city(j) for j in dedupe([j for j in jobs if is_fresher(j)])]
 
 def search(jobs, city=None, role_contains=None, fresher_only=True):
     """Clean feed filtered by city (aliases and case ignored) and a case-insensitive
     substring of the title, sorted newest first. None or "" means "don't filter"."""
-    if fresher_only:
-        feed = fresher_feed(jobs)
-    else:
-        feed = [dict(j, city=normalize_city(j["city"])) for j in dedupe(jobs)]
+    feed = fresher_feed(jobs) if fresher_only else [_with_clean_city(j) for j in dedupe(jobs)]
     if city and city.strip():
         want = normalize_city(city)
         feed = [j for j in feed if j["city"] == want]
     if role_contains and role_contains.strip():
         q = role_contains.strip().lower()
-        feed = [j for j in feed if q in j["title"].lower()]
+        feed = [j for j in feed if q in (j.get("title") or "").lower()]
     return sorted(feed, key=lambda j: j.get("posted_on") or "", reverse=True)

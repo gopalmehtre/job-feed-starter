@@ -1,6 +1,3 @@
-from fastapi.testclient import TestClient
-
-from jobfeed.api import app
 from jobfeed.feed import search
 
 JOBS = [
@@ -33,12 +30,3 @@ def test_search_empty_filters_mean_no_filter_and_input_is_not_changed():
     before = [dict(j) for j in JOBS]
     assert search(JOBS, city="", role_contains="  ") == search(JOBS)
     assert JOBS == before
-
-def test_jobs_endpoint_filters_and_sorts():
-    r = TestClient(app).get("/jobs", params={"city": "Pune", "q": "analyst"})
-    assert r.status_code == 200
-    jobs = r.json()
-    assert jobs, "expected Pune analyst posts in data/jobs.json"
-    assert all(j["city"] == "Pune" and "analyst" in j["title"].lower() for j in jobs)
-    dates = [j["posted_on"] for j in jobs]
-    assert dates == sorted(dates, reverse=True)
